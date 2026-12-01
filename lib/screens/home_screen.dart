@@ -1,9 +1,11 @@
 import 'dart:convert';
 
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:gap/gap.dart';
 import 'course_details.dart';
+import 'email_verification.dart';
 import '../models/course.dart';
 import '../models/user_model.dart';
 import '../providers/courses_provider.dart';
@@ -44,9 +46,62 @@ class HomeScreen extends ConsumerWidget {
         theme: AppTheme.light(),
         darkTheme: AppTheme.dark(),
         themeMode: themeMode,
-        home: const _HomeScaffold(),
+        home: const _EmailVerifiedGate(),
       ),
     );
+  }
+}
+
+// ── Email verification gate ──────────────────────────────────────────────────
+/// Blocks the app content for users whose email is not verified yet, even if
+/// Home is opened through a stale route.
+class _EmailVerifiedGate extends StatefulWidget {
+  const _EmailVerifiedGate();
+
+  @override
+  State<_EmailVerifiedGate> createState() => _EmailVerifiedGateState();
+}
+
+class _EmailVerifiedGateState extends State<_EmailVerifiedGate> {
+  bool? _verified;
+
+  @override
+  void initState() {
+    super.initState();
+    _refresh();
+  }
+
+  Future<void> _refresh() async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) {
+      if (!mounted) return;
+      setState(() => _verified = true);
+      return;
+    }
+    var verified = user.emailVerified;
+    try {
+      await user.reload();
+      verified = FirebaseAuth.instance.currentUser?.emailVerified ?? verified;
+      if (verified) await user.getIdToken(true);
+    } catch (_) {}
+    if (!mounted) return;
+    setState(() => _verified = verified);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_verified == null) {
+      return const Scaffold(
+        backgroundColor: Color.fromARGB(255, 18, 20, 24),
+        body: Center(
+          child: CircularProgressIndicator(color: Color(0xFF3055E7)),
+        ),
+      );
+    }
+    if (_verified == false) {
+      return EmailVerificationScreen(onVerified: _refresh);
+    }
+    return const _HomeScaffold();
   }
 }
 

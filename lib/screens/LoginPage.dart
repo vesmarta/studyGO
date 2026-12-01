@@ -1,4 +1,5 @@
 import 'package:app1/screens/Register.dart';
+import 'package:app1/screens/email_verification.dart';
 import 'package:app1/screens/home_screen.dart';
 import 'package:app1/widgets/socialButtons.dart';
 import 'package:flutter/material.dart';
@@ -25,15 +26,26 @@ class _SplashScreenState extends State<SplashScreen> {
     Future.delayed(const Duration(seconds: 1), () async {
       final storage = const FlutterSecureStorage();
       final rememberMe = await storage.read(key: 'remember_me');
-      final signedIn = FirebaseAuth.instance.currentUser != null;
-      if (!mounted) return;
+      final user = FirebaseAuth.instance.currentUser;
 
-      if (rememberMe == 'true' && signedIn) {
+      if (rememberMe == 'true' && user != null) {
+        var verified = user.emailVerified;
+        try {
+          await user.reload();
+          verified = FirebaseAuth.instance.currentUser?.emailVerified ?? verified;
+        } catch (_) {}
+        if (!mounted) return;
+
         Navigator.pushReplacement(
           context,
-          MaterialPageRoute(builder: (_) => HomeScreen()),
+          MaterialPageRoute(
+            builder: (_) => verified
+                ? const HomeScreen()
+                : const EmailVerificationScreen(),
+          ),
         );
       } else {
+        if (!mounted) return;
         Navigator.pushReplacement(
           context,
           MaterialPageRoute(builder: (_) => const MainScreen()),
@@ -517,10 +529,14 @@ class _MainScreenState extends State<MainScreen>
                                       password: passwordController.text,
                                     );
                                     if (response['success'] == true) {
+                                      final verified =
+                                          response['emailVerified'] == true;
                                       Navigator.pushReplacement(
                                         context,
                                         MaterialPageRoute(
-                                          builder: (_) => HomeScreen(),
+                                          builder: (_) => verified
+                                              ? const HomeScreen()
+                                              : const EmailVerificationScreen(),
                                         ),
                                       );
                                     } else {

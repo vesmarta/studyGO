@@ -46,6 +46,14 @@ class ApiService {
         'created_at': DateTime.now(),
       });
 
+      // Best-effort: a failed send must not fail the registration itself.
+      var verificationSent = true;
+      try {
+        await user.sendEmailVerification();
+      } catch (_) {
+        verificationSent = false;
+      }
+
       await LegacyAiBackend.syncSession(
         name: name,
         email: email,
@@ -53,7 +61,12 @@ class ApiService {
         phone: phone,
       );
 
-      return {'success': true, 'uid': user.uid};
+      return {
+        'success': true,
+        'uid': user.uid,
+        'emailVerified': false,
+        'verificationEmailSent': verificationSent,
+      };
     } on FirebaseAuthException catch (e) {
       return {'success': false, 'message': _authMessage(e)};
     } catch (_) {
@@ -73,13 +86,20 @@ class ApiService {
       final user = cred.user!;
       await _ensureUserDoc(user);
 
+      // Load the authoritative emailVerified flag (token may be stale).
+      var verified = user.emailVerified;
+      try {
+        await user.reload();
+        verified = _auth.currentUser?.emailVerified ?? verified;
+      } catch (_) {}
+
       await LegacyAiBackend.syncSession(
         name: user.displayName ?? '',
         email: email,
         password: password,
       );
 
-      return {'success': true, 'uid': user.uid};
+      return {'success': true, 'uid': user.uid, 'emailVerified': verified};
     } on FirebaseAuthException catch (e) {
       return {'success': false, 'message': _authMessage(e)};
     } on SocketException {
@@ -108,6 +128,60 @@ class ApiService {
       return {'success': false, 'message': _authMessage(e)};
     } catch (_) {
       return {'success': false, 'message': 'Network error'};
+    }
+  }
+
+  // ── Email verification ────────────────────────────────────────────────────
+
+  String? get currentEmail => _auth.currentUser?.email;
+
+  /// Re-sends the Firebase verification link to the signed-in user.
+  Future<Map<String, dynamic>> sendVerificationEmail() async {
+    final user = _auth.currentUser;
+    if (user == null) {
+      return {'success': false, 'message': 'Not authenticated'};
+    }
+    try {
+      await user.sendEmailVerification();
+      return {'success': true};
+    } on FirebaseAuthException catch (e) {
+      if (e.code == 'too-many-requests') {
+        return {
+          'success': false,
+          'message': 'Too many requests. Wait a minute, then try again.',
+        };
+      }
+      return {'success': false, 'message': _authMessage(e)};
+    } catch (_) {
+      return {
+        'success': false,
+        'message': 'Could not send the verification email. Check your connection.',
+      };
+    }
+  }
+
+  /// Reloads the Firebase user and reports whether the email is verified.
+  Future<Map<String, dynamic>> checkEmailVerified() async {
+    final user = _auth.currentUser;
+    if (user == null) {
+      return {'success': false, 'message': 'Not authenticated'};
+    }
+    try {
+      await user.reload();
+      final verified = _auth.currentUser?.emailVerified ?? false;
+      if (verified) {
+        // Refresh the ID token so Firestore rules see email_verified == true
+        // immediately instead of waiting for the cached token to expire.
+        try {
+          await user.getIdToken(true);
+        } catch (_) {}
+      }
+      return {'success': true, 'verified': verified};
+    } catch (_) {
+      return {
+        'success': false,
+        'message': 'Could not check verification. Check your connection.',
+      };
     }
   }
 
@@ -216,16 +290,20 @@ class ApiService {
 
   // ── Helpers ───────────────────────────────────────────────────────────────
 
+  /// Best-effort: Firestore rules deny this for unverified users, which must
+  /// not break login.
   Future<void> _ensureUserDoc(User user) async {
-    final snap = await FirestoreRefs.userDoc.get();
-    if (snap.exists) return;
-    await FirestoreRefs.db.collection('users').doc(user.uid).set({
-      'name': user.displayName ?? '',
-      'email': user.email ?? '',
-      'phone': null,
-      'avatar': null,
-      'created_at': DateTime.now(),
-    }, SetOptions(merge: true));
+    try {
+      final snap = await FirestoreRefs.userDoc.get();
+      if (snap.exists) return;
+      await FirestoreRefs.db.collection('users').doc(user.uid).set({
+        'name': user.displayName ?? '',
+        'email': user.email ?? '',
+        'phone': null,
+        'avatar': null,
+        'created_at': DateTime.now(),
+      }, SetOptions(merge: true));
+    } catch (_) {}
   }
 
   String _authMessage(FirebaseAuthException e) {

@@ -1,4 +1,5 @@
 import 'package:app1/screens/LoginPage.dart';
+import 'package:app1/screens/email_verification.dart';
 import 'package:app1/screens/home_screen.dart';
 import 'package:app1/screens/Register.dart';
 import 'package:firebase_core/firebase_core.dart';
@@ -40,6 +41,7 @@ class MyApp extends ConsumerWidget {
         '/login': (context) => const MainScreen(),
         '/home': (context) => const HomeScreen(),
         '/register': (context) => const SignUpScreen(),
+        '/verify-email': (context) => const EmailVerificationScreen(),
       },
     );
   }

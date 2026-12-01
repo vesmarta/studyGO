@@ -4,6 +4,7 @@ import '../widgets/socialButtons.dart';
 import 'package:flutter/services.dart';
 import '../services/api_service.dart';
 import 'package:app1/theme/app_color.dart';
+import 'email_verification.dart';
 
 class SignUpScreen extends StatefulWidget {
   const SignUpScreen({super.key});
@@ -697,13 +698,26 @@ class _SignUpScreenState extends State<SignUpScreen>
                                 setState(() => _isLoading = false);
 
                                 if (response['success'] == true) {
+                                  final emailSent =
+                                      response['verificationEmailSent'] !=
+                                      false;
                                   ScaffoldMessenger.of(context).showSnackBar(
-                                    const SnackBar(
-                                      content: Text('Registered successfully!'),
+                                    SnackBar(
+                                      content: Text(
+                                        emailSent
+                                            ? 'Account created! Verify your email to continue.'
+                                            : 'Account created, but the verification email could not be sent. Tap Resend.',
+                                      ),
                                       backgroundColor: AppColors.success,
                                     ),
                                   );
-                                  Navigator.pop(context);
+                                  Navigator.pushReplacement(
+                                    context,
+                                    MaterialPageRoute(
+                                      builder: (_) =>
+                                          const EmailVerificationScreen(),
+                                    ),
+                                  );
                                 } else {
                                   setState(
                                     () => _formError = response['message'],
